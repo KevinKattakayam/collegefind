@@ -18,7 +18,9 @@ env:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # The restore rehearsal requires PostgreSQL 16 client tools to match its service.
+    # Keep this job on the Ubuntu release that packages postgresql-client-16.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
 
     services:
