@@ -190,8 +190,8 @@ test('structured reviewed facts keep their own scope, year and official source a
  await page.route('**/api/colleges/beta', (route) => route.fulfill({ json: { college: fixture('beta') } }));
  await page.goto('/compare?colleges=alpha,beta');
  const reviewed = page.getByRole('region', { name: 'Reviewed information for Current alpha' });
- await expect(reviewed.getByText(/B\.Tech Computer Science · OBC_NCL · Tuition: ₹95,000 per semester/)).toBeVisible();
- await expect(reviewed.getByText('Academic year 2025 · Example Institute')).toBeVisible();
+ await expect(reviewed.getByText('B.Tech Computer Science · OBC_NCL · Tuition: ₹95,000 · per semester (tuition)', { exact: true })).toBeVisible();
+ await expect(reviewed.getByText(/Academic year 2025 · Example Institute · Reviewed/)).toBeVisible();
  await expect(reviewed.getByRole('link', { name: 'Open official source' })).toHaveAttribute('href', 'https://example.edu/fees');
  const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }));
  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);

@@ -24,7 +24,8 @@ it.each([
  const tx = {
   $executeRaw: vi.fn(), $queryRaw: vi.fn(),
   user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'admin', role: 'ADMIN' }) },
-  fieldEvidence: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'e', isFixture: false, ...claim }) },
+  source: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'source', license: null, notes: null }) },
+  fieldEvidence: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'e', sourceId: 'source', isFixture: false, ...claim }) },
   evidenceDecision: { create: vi.fn() }, auditLog: { create: vi.fn() },
  };
  const db = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };
@@ -37,7 +38,8 @@ it('blocks approval while conflicting same-scope evidence is unresolved', async 
  const tx = {
   $executeRaw: vi.fn(), $queryRaw: vi.fn().mockResolvedValue([{ id: 'peer' }]),
   user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'admin', role: 'ADMIN' }) },
-  fieldEvidence: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'e', isFixture: false, collegeId: 'college', field: 'description', value: 'new' }) },
+  source: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'source', license: null, notes: null }) },
+  fieldEvidence: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'e', sourceId: 'source', isFixture: false, collegeId: 'college', field: 'description', value: 'new' }) },
   evidenceDecision: { create: vi.fn() }, auditLog: { create: vi.fn() },
  };
  const db = { $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) };

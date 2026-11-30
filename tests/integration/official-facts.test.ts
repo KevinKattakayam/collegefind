@@ -3,6 +3,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { projectPublicCollege } from '@/server/public-evidence';
 import { importOfficialFacts } from '@/server/ingest/official-facts';
 import { reviewFieldEvidence } from '@/server/ingest/field-evidence';
+import { latestSourceUseAssessments, recordSourceUseAssessment, sourceRequiresExplicitUseAssessment } from '@/server/source-use-review';
 import { testDb, resetDb } from './db';
 
 const db = testDb();
@@ -20,6 +21,25 @@ const research = JSON.parse(readFileSync('data/pilot/substantive-research-batch-
 const now = new Date('2026-11-18T00:00:00.000Z');
 
 beforeEach(resetDb);
+
+async function collegeWithSourceUse(collegeId: string) {
+  const college = await db.college.findUniqueOrThrow({
+    where: { id: collegeId }, include: { evidence: { include: { source: true, decisions: true } } },
+  });
+  const assessments = await latestSourceUseAssessments(db, college.evidence.map((claim) => claim.sourceId));
+  return { ...college, evidence: college.evidence.map((claim) => ({
+    ...claim,
+    source: { ...claim.source, sourceUseStatus: assessments.get(claim.sourceId)?.status },
+  })) };
+}
+
+async function clearFixtureSource(sourceId: string, reviewerId: string) {
+  await recordSourceUseAssessment(db, {
+    sourceId, reviewerId, status: 'CLEARED',
+    reason: 'Synthetic integration fixture clearance',
+    basisUrl: 'https://example.test/fixture-source-terms',
+  });
+}
 
 async function seedResearchColleges() {
   const seed = JSON.parse(readFileSync('src/server/seed/demo-colleges.json', 'utf8')) as SeedCollege[];
@@ -68,14 +88,15 @@ it('stages only researched profile facts, idempotently, without publishing or mu
   const publicView = projectPublicCollege(college as unknown as Record<string, unknown>, now);
   expect(publicView.dataStatus).toBe('DEMO');
   expect(publicView.courses).toEqual([]);
-  expect(publicView.fieldEvidence).toMatchObject({ courses: { status: 'UNREVIEWED' } });
+  expect(publicView.fieldEvidence).toMatchObject({ courses: { status: 'UNKNOWN' } });
   expect(publicView.website).toBeNull();
 
   const colleges = await db.college.findMany({ include: { evidence: { include: { source: true, decisions: true } } } });
   for (const researchedCollege of colleges) {
     const projected = projectPublicCollege(researchedCollege as unknown as Record<string, unknown>, now);
     for (const claim of researchedCollege.evidence) {
-      expect((projected.fieldEvidence as Record<string, { status: string }>)[claim.field]?.status).toBe('UNREVIEWED');
+      const status = sourceRequiresExplicitUseAssessment(claim.source) ? 'UNKNOWN' : 'UNREVIEWED';
+      expect((projected.fieldEvidence as Record<string, { status: string }>)[claim.field]?.status).toBe(status);
       if (claim.field === 'courses') expect(projected.courses).toEqual([]);
       else expect(projected[claim.field]).toBeNull();
     }
@@ -85,13 +106,12 @@ it('stages only researched profile facts, idempotently, without publishing or mu
   const syntheticReviewer = await db.user.create({ data: {
     name: 'Synthetic reviewer', email: 'synthetic-reviewer@collegefind.test', password: 'synthetic-test-only', role: 'ADMIN',
   } });
+  await clearFixtureSource(courseClaim.sourceId, syntheticReviewer.id);
   await reviewFieldEvidence(db, {
     evidenceId: courseClaim.id, reviewerId: syntheticReviewer.id, status: 'APPROVED',
     reason: 'Synthetic integration approval; never genuine college verification',
   });
-  const approvedCollege = await db.college.findUniqueOrThrow({
-    where: { id: courseClaim.collegeId }, include: { evidence: { include: { source: true, decisions: true } } },
-  });
+  const approvedCollege = await collegeWithSourceUse(courseClaim.collegeId);
   const published = projectPublicCollege(approvedCollege as unknown as Record<string, unknown>, now);
   expect(published.dataStatus).toBe('DEMO');
   expect(published.courses).toEqual(courseClaim.value);
@@ -158,9 +178,8 @@ it('reconciles typed scopes, concurrent retries, rollback and reviewed projectio
   const reviewer = await db.user.create({ data: { name: 'Synthetic', email: 'typed-admin@example.test', password: 'synthetic', role: 'ADMIN' } });
   const member = await db.user.create({ data: { name: 'Synthetic', email: 'typed-member@example.test', password: 'synthetic' } });
   async function visible() {
-    const college = await db.college.findUniqueOrThrow({
-      where: { slug: original.institutionSlug }, include: { evidence: { include: { source: true, decisions: true } } },
-    });
+    const { collegeId } = await db.fieldEvidence.findUniqueOrThrow({ where: { id: ids[0] }, select: { collegeId: true } });
+    const college = await collegeWithSourceUse(collegeId);
     return projectPublicCollege(college as unknown as Record<string, unknown>, now).structuredFacts;
   }
   async function decide(evidenceId: string, status: 'APPROVED' | 'REJECTED', reviewerId = reviewer.id) {
@@ -168,6 +187,10 @@ it('reconciles typed scopes, concurrent retries, rollback and reviewed projectio
   }
   await expect(decide(ids[0], 'APPROVED', member.id)).rejects.toThrow('Reviewer access');
   expect(await visible()).toEqual([]);
+  await expect(decide(ids[0], 'APPROVED')).rejects.toMatchObject({ code: 'SOURCE_USE_NOT_CLEARED' });
+  for (const sourceId of new Set([results[0].claimResults[0].sourceId, conflict.claimResults[0].sourceId])) {
+    await clearFixtureSource(sourceId, reviewer.id);
+  }
   await expect(decide(ids[0], 'APPROVED')).rejects.toThrow(/Conflicting evidence remains unresolved/);
   await decide(ids[1], 'REJECTED');
   await decide(ids[0], 'APPROVED');

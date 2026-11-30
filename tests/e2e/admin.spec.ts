@@ -18,6 +18,7 @@ test.beforeAll(async()=>{
 });
 test.afterAll(async()=>{await db?.$disconnect();});
 test('review queue search, conflicts, decisions, pagination and fixture protection',async({page,request,browser,isMobile})=>{
+ test.setTimeout(60_000);
  expect((await request.get('/api/admin/evidence')).status()).toBe(401);
  await page.goto('/admin/enrichment');await expect(page).toHaveURL(/\/login/);
  await page.goto('/login');await page.getByPlaceholder('Email address',{exact:true}).fill(email);await page.getByPlaceholder('Password',{exact:true}).fill('Browser fixture 6729!');await page.getByRole('button',{name:'Login',exact:true}).click();await expect.poll(()=>new URL(page.url()).pathname).not.toBe('/login');
@@ -78,7 +79,7 @@ test('review queue search, conflicts, decisions, pagination and fixture protecti
  const fixtures = [
    {kind:'admission',programme:'Synthetic BBA',route:'Synthetic test and interview',category:'Domestic applicants',eligibility:'Synthetic school requirement'},
    {kind:'scholarship',scheme:'Synthetic tuition waiver',eligibility:'Only tuition is waived. Other semester charges apply.',url:source.url},
-   {kind:'placement',metric:'PLACED_COUNT',cohort:'Synthetic B.Tech eligible students',denominator:844,value:703,definition:'Synthetic count of placed students in the eligible reporting cohort.'},
+   {kind:'placement',metric:'PLACED_COUNT',cohort:'Synthetic B.Tech graduating cohort',denominator:844,value:703,definition:'Synthetic count of placed students among graduates in stipulated time.'},
  ] as const;
  for (const value of fixtures) {
    const academicYear = value.kind === 'placement' ? 2024 : 2026;
@@ -103,6 +104,14 @@ test('review queue search, conflicts, decisions, pagination and fixture protecti
    await expect(queued.getByRole('link',{name:sourceUrl,exact:true})).toHaveAttribute('href',sourceUrl);
    await expect(queued).toContainText(evidenceLocator);
    await queued.getByLabel('Review reason').fill('Synthetic scoped evidence publication rehearsal');
+   await expect(queued.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+   const sourceUse = queued.getByRole('region',{name:'Source-use clearance'});
+   await sourceUse.getByLabel('Source-use outcome').selectOption('CLEARED');
+   await sourceUse.getByLabel('Terms or license basis URL').fill('https://example.test/fixture-source-terms');
+   await sourceUse.getByLabel('Reason / basis').fill('Synthetic browser fixture clearance');
+   await sourceUse.getByRole('button',{name:'Record source-use assessment'}).click();
+   await expect(sourceUse).toContainText('Separate source-use status: CLEARED');
+   await queued.getByLabel('Review reason').fill('Synthetic scoped evidence publication rehearsal');
    const response=page.waitForResponse(r=>r.url().endsWith('/api/admin/evidence')&&r.request().method()==='POST');
    await queued.getByRole('button',{name:'Approve',exact:true}).click();
    expect((await response).status()).toBe(200);
@@ -116,9 +125,9 @@ test('review queue search, conflicts, decisions, pagination and fixture protecti
    }
    if(value.kind==='scholarship') await expect(card).toContainText(value.eligibility);
    if(value.kind==='placement') {
-     await expect(card).toContainText('Students placed');
+     await expect(card).toContainText('Students reported placed');
      await expect(card).toContainText('703');
-     await expect(card).toContainText('Eligible cohort: 844');
+     await expect(card).toContainText('Graduated in stipulated time (not placement-eligible cohort): 844');
    }
    if(process.env.CF_PROFILE_SCREENSHOTS) {
      await card.screenshot({path:join(process.env.CF_PROFILE_SCREENSHOTS,`synthetic-reviewed-${value.kind}-${isMobile?'mobile':'desktop'}.png`)});

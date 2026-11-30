@@ -1,4 +1,15 @@
 import { expect, test } from '@playwright/test';
+import { assertDisposableTestTarget } from '../integration/target';
+
+test.skip(process.env.COLLEGEFIND_PDF_RESEARCH_BROWSER !== 'true', 'Requires the disposable PDF import and synthetic review rehearsal');
+
+test.beforeAll(() => {
+  const connection = assertDisposableTestTarget();
+  const target = new URL(connection);
+  expect(process.env.DATABASE_URL).toBe(connection);
+  expect(target.host).toBe('127.0.0.1:35444');
+  expect(target.pathname).toBe('/collegefind_pdf_research_test');
+});
 
 test('disposable PDF pipeline facts render on engineering and law profiles with a demo warning', async ({ page }, testInfo) => {
   await page.goto('/colleges/indian-institute-of-technology-delhi');
